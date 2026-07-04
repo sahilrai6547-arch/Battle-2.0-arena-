@@ -1,0 +1,48 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // helper: is the requesting user an admin?
+    function isAdmin() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
+    }
+
+    // USERS
+    match /users/{userId} {
+      // anyone logged in can read (needed for leaderboard)
+      allow read: if request.auth != null;
+      // a user can create their own doc (signup)
+      allow create: if request.auth != null && request.auth.uid == userId;
+      // user can update own doc; admin can update any (ban etc.)
+      allow update: if request.auth != null &&
+        (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // TOURNAMENTS
+    match /tournaments/{id} {
+      allow read: if request.auth != null;
+      // only admin creates/edits/deletes tournaments
+      allow create, delete: if isAdmin();
+      // update allowed for admin OR for register transaction (any logged-in user
+      // modifying filledSlots/registeredUserIds). Keep simple here:
+      allow update: if request.auth != null;
+    }
+
+    // PAYMENT REQUESTS
+    match /payment_requests/{id} {
+      allow read: if request.auth != null &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if request.auth != null;
+      // only admin approves/rejects
+      allow update, delete: if isAdmin();
+    }
+
+    // SETTINGS (UPI id, auto-approve) — only admin writes, all read
+    match /settings/{doc} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+  }
+}
